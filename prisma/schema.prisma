@@ -1,0 +1,251 @@
+// Pregnancy Meal Planner Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// User profiles - supports couples planning for pregnancy
+model User {
+  id                String   @id @default(cuid())
+  name              String
+  email             String   @unique
+  role              String   @default("primary") // "primary" or "partner"
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Dietary preferences
+  dietaryProfile    DietaryProfile?
+  
+  // Relations
+  mealPlans         MealPlan[]
+  shoppingLists     ShoppingList[]
+  reminders         Reminder[]
+  householdId       String?
+  household         Household?       @relation(fields: [householdId], references: [id])
+}
+
+// Household - links couples together
+model Household {
+  id                String   @id @default(cuid())
+  name              String
+  pregnancyPlanning Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  
+  members           User[]
+  mealPlans         MealPlan[]
+  shoppingLists     ShoppingList[]
+}
+
+// Dietary profile for each user
+model DietaryProfile {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Pregnancy planning specific
+  isPregnancyPlanning   Boolean  @default(true)
+  trimester             Int?     // null if not pregnant yet, 1-3 if pregnant
+  
+  // Dietary restrictions
+  isVegetarian          Boolean  @default(false)
+  isVegan               Boolean  @default(false)
+  isGlutenFree          Boolean  @default(false)
+  isDairyFree           Boolean  @default(false)
+  
+  // Allergies (comma-separated)
+  allergies             String   @default("")
+  
+  // Preferences
+  cuisinePreferences    String   @default("") // comma-separated
+  dislikedIngredients   String   @default("") // comma-separated
+  
+  // Daily targets (auto-calculated based on pregnancy status)
+  dailyCalorieTarget    Int      @default(2000)
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+// Recipe database
+model Recipe {
+  id                String   @id @default(cuid())
+  name              String
+  description       String?
+  instructions      String   // JSON array of steps
+  prepTime          Int      // minutes
+  cookTime          Int      // minutes
+  servings          Int      @default(2)
+  imageUrl          String?
+  sourceUrl         String?  // original recipe URL if imported
+  
+  // Categorization
+  category          String   // breakfast, lunch, dinner, snack
+  cuisine           String?
+  tags              String   @default("") // comma-separated: "high-folate", "iron-rich", etc.
+  
+  // Pregnancy safety
+  pregnancySafe     Boolean  @default(true)
+  safetyNotes       String?  // warnings about specific ingredients
+  
+  // Nutritional info per serving
+  nutrition         RecipeNutrition?
+  
+  // Ingredients
+  ingredients       RecipeIngredient[]
+  
+  // Used in meal plans
+  mealPlanItems     MealPlanItem[]
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+// Nutritional information per serving
+model RecipeNutrition {
+  id            String  @id @default(cuid())
+  recipeId      String  @unique
+  recipe        Recipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  
+  // Macros
+  calories      Int     @default(0)
+  protein       Float   @default(0) // grams
+  carbs         Float   @default(0) // grams
+  fat           Float   @default(0) // grams
+  fiber         Float   @default(0) // grams
+  sugar         Float   @default(0) // grams
+  
+  // Pregnancy-important nutrients
+  folate        Float   @default(0) // mcg
+  iron          Float   @default(0) // mg
+  calcium       Float   @default(0) // mg
+  vitaminD      Float   @default(0) // IU
+  omega3        Float   @default(0) // mg (DHA/EPA)
+  zinc          Float   @default(0) // mg
+  choline       Float   @default(0) // mg
+  vitaminB12    Float   @default(0) // mcg
+  
+  // Potential concerns
+  caffeine      Float   @default(0) // mg
+  mercury       String  @default("none") // "none", "low", "moderate", "high"
+}
+
+// Recipe ingredients
+model RecipeIngredient {
+  id            String  @id @default(cuid())
+  recipeId      String
+  recipe        Recipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  
+  ingredientId  String
+  ingredient    Ingredient @relation(fields: [ingredientId], references: [id])
+  
+  quantity      Float
+  unit          String  // "cup", "tbsp", "oz", "g", etc.
+  notes         String? // "diced", "minced", etc.
+}
+
+// Ingredient master list
+model Ingredient {
+  id                  String   @id @default(cuid())
+  name                String   @unique
+  category            String   // "produce", "dairy", "protein", "pantry", "frozen", etc.
+  
+  // Pregnancy safety
+  pregnancySafe       Boolean  @default(true)
+  safetyWarning       String?  // e.g., "High mercury - limit to 1 serving/week"
+  avoidDuringPregnancy Boolean @default(false)
+  
+  // Used in recipes
+  recipeIngredients   RecipeIngredient[]
+  shoppingItems       ShoppingItem[]
+}
+
+// Weekly meal plan
+model MealPlan {
+  id            String   @id @default(cuid())
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id])
+  householdId   String?
+  household     Household? @relation(fields: [householdId], references: [id])
+  
+  weekStart     DateTime // Monday of the week
+  
+  items         MealPlanItem[]
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// Individual meal in a plan
+model MealPlanItem {
+  id            String   @id @default(cuid())
+  mealPlanId    String
+  mealPlan      MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+  
+  recipeId      String
+  recipe        Recipe   @relation(fields: [recipeId], references: [id])
+  
+  date          DateTime
+  mealType      String   // "breakfast", "lunch", "dinner", "snack"
+  servings      Int      @default(2)
+  notes         String?
+  completed     Boolean  @default(false)
+}
+
+// Shopping list
+model ShoppingList {
+  id            String   @id @default(cuid())
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id])
+  householdId   String?
+  household     Household? @relation(fields: [householdId], references: [id])
+  
+  name          String   @default("Shopping List")
+  weekStart     DateTime?
+  
+  items         ShoppingItem[]
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// Shopping list item
+model ShoppingItem {
+  id              String       @id @default(cuid())
+  shoppingListId  String
+  shoppingList    ShoppingList @relation(fields: [shoppingListId], references: [id], onDelete: Cascade)
+  
+  ingredientId    String?
+  ingredient      Ingredient?  @relation(fields: [ingredientId], references: [id])
+  
+  name            String       // denormalized for custom items
+  quantity        Float
+  unit            String
+  category        String       // store section
+  
+  checked         Boolean      @default(false)
+  notes           String?
+}
+
+// Reminders
+model Reminder {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  type          String   // "meal", "shopping", "supplement", "prep"
+  title         String
+  message       String?
+  
+  scheduledFor  DateTime
+  recurring     Boolean  @default(false)
+  frequency     String?  // "daily", "weekly", etc.
+  
+  completed     Boolean  @default(false)
+  
+  createdAt     DateTime @default(now())
+}
